@@ -138,6 +138,7 @@ export default function ContactDiscovery({ onMatches }) {
       await refresh();
       setNotice("המספר אומת. אפשר לבחור אם לאפשר למצוא אותך");
     });
+  const [selected,setSelected]=useState([]);
   const match = async (numbers) => {
     if (numbers.length > 250)
       throw new Error("אפשר לבחור עד 250 מספרים בכל חיפוש. בחר פחות אנשי קשר");
@@ -155,6 +156,14 @@ export default function ContactDiscovery({ onMatches }) {
   };
   return (
     <View style={styles.section}>
+      {verified && selected.length>0 && <View>
+        <Text style={styles.help}>נבחרו {selected.length} מספרים. בכל חיפוש יישלחו עד 250.</Text>
+        <Pressable style={styles.button} disabled={busy} onPress={()=>run(async()=>{
+          await match(selected.slice(0,250));
+          setSelected(selected.slice(250));
+        })}><Text style={styles.action}>חפש לפי {Math.min(250,selected.length)} מספרים</Text></Pressable>
+        <Pressable style={styles.button} onPress={()=>setSelected([])}><Text style={styles.action}>ביטול</Text></Pressable>
+      </View>}
       <View style={styles.heading}>
         <MaterialIcons name="contacts" size={24} color={COLORS.primaryDark} />
         <Text style={styles.title}>החברים שלך כבר כאן?</Text>
@@ -284,7 +293,7 @@ export default function ContactDiscovery({ onMatches }) {
               style={styles.primaryButton}
               accessibilityRole="button"
               disabled={busy || !ready}
-              onPress={() => run(async () => match(await pickContactNumbers()))}
+              onPress={() => run(async () => setSelected(await pickContactNumbers()))}
             >
               <Text style={styles.primaryText}>
                 {Platform.OS === "web"

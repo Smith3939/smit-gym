@@ -1,3 +1,4 @@
+import {planStyles} from '../config/planStyles';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -28,7 +29,8 @@ import { FadeInView } from '../components/AnimatedCard';
 import AuroraBackground from '../components/AuroraBackground';
 import { RTL_ICONS } from '../utils/rtl';
 
-const todayKey = () => new Date().toISOString().split('T')[0];
+import {useDay} from '../services/tracking';
+import {sumFoodLog} from '../utils/foodLog';
 
 const macroTargetFields = [
   {
@@ -119,18 +121,6 @@ function applyManualTargets(basePlan, manualTargets) {
       fatLabel: `${macros.fat} גרם שומן`,
     },
   };
-}
-
-function sumFoodLog(entries) {
-  return entries.reduce(
-    (totals, entry) => ({
-      calories: totals.calories + (entry.calories || 0),
-      protein: totals.protein + (entry.protein || 0),
-      carbs: totals.carbs + (entry.carbs || 0),
-      fat: totals.fat + (entry.fat || 0),
-    }),
-    { calories: 0, protein: 0, carbs: 0, fat: 0 }
-  );
 }
 
 // ─── Macro Summary Card ─────────────────────────────────────────────────────
@@ -590,7 +580,8 @@ export default function NutritionScreen({ navigation }) {
     slotIndex: null,
   });
 
-  const foodLogStorageKey = `foodLog:${user?.uid || 'guest'}:${todayKey()}`;
+  const today=useDay();
+  const foodLogStorageKey = `foodLog:${user?.uid || 'guest'}:${today}`;
   const manualTargetsStorageKey = `nutritionTargets:${user?.uid || 'guest'}`;
 
   useEffect(() => {
@@ -666,8 +657,8 @@ export default function NutritionScreen({ navigation }) {
       } catch (error) {
         console.error('Error loading food log:', error);
         if (isMounted) {
-          setFoodLogLoaded(true);
-          setLoadedFoodLogKey(foodLogStorageKey);
+          setFoodLog([]);
+          setFoodLogLoaded(false);
         }
       }
     }
@@ -1094,6 +1085,7 @@ export default function NutritionScreen({ navigation }) {
 
 // ─── Styles ─────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  ...planStyles,
   root: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -1117,11 +1109,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  scrollContent: {
-    paddingTop: SPACING.xxl + SPACING.md,
-    paddingHorizontal: SPACING.md,
-    paddingBottom: SPACING.xxl,
-  },
   headerNew: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1138,36 +1125,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.success + '40',
   },
-  headerTitle: {
-    color: COLORS.text,
-    fontSize: FONTS.title,
-    fontWeight: '900',
-    letterSpacing: -0.8,
-  },
-  headerSubtitle: {
-    color: COLORS.textMuted,
-    fontSize: FONTS.small,
-    textAlign: 'right',
-    marginTop: 2,
-  },
 
   // Hero Card
-  heroCard: {
-    marginBottom: SPACING.md,
-    padding: SPACING.lg,
-    overflow: 'hidden',
-    position: 'relative',
-  },
   patternOverlay: {
     position: 'absolute',
     top: -50,
     right: -50,
     opacity: 0.6,
-  },
-  heroContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   heroLeft: {
     flex: 1,
@@ -1223,15 +1187,6 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: FONTS.micro,
     marginTop: 2,
-  },
-  heroRingValue: {
-    color: COLORS.text,
-    fontSize: FONTS.medium,
-    fontWeight: 'bold',
-  },
-  heroRingLabel: {
-    color: COLORS.textMuted,
-    fontSize: FONTS.tiny,
   },
 
   // AI Button (new style)
@@ -1503,35 +1458,12 @@ const styles = StyleSheet.create({
   },
 
   // Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: COLORS.overlay,
-    justifyContent: 'flex-end',
-  },
   modalContent: {
     backgroundColor: COLORS.background,
     borderTopLeftRadius: BORDER_RADIUS.xl,
     borderTopRightRadius: BORDER_RADIUS.xl,
     maxHeight: '70%',
     padding: SPACING.lg,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.md,
-  },
-  modalTitle: {
-    color: COLORS.text,
-    fontSize: FONTS.large,
-    fontWeight: 'bold',
-  },
-  modalReasoning: {
-    color: COLORS.textSecondary,
-    fontSize: FONTS.small,
-    textAlign: 'right',
-    marginBottom: SPACING.md,
-    lineHeight: 22,
   },
   modalScroll: {
     maxHeight: 400,
@@ -1922,19 +1854,6 @@ const styles = StyleSheet.create({
   },
 
   // Empty State
-  emptyContainer: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: SPACING.xl,
-  },
-  emptyTitle: {
-    color: COLORS.text,
-    fontSize: FONTS.large,
-    fontWeight: 'bold',
-    marginTop: SPACING.md,
-  },
   emptySubtext: {
     color: COLORS.textMuted,
     fontSize: FONTS.regular,

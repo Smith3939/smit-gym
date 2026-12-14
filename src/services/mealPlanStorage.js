@@ -1,3 +1,4 @@
+import {swapStorage} from './swaps';
 /**
  * Meal Plan Storage Service
  * Handles Firestore persistence for user meal plans,
@@ -62,78 +63,7 @@ export async function loadMealPlan(uid) {
   }
 }
 
-/**
- * Record a food swap in the history
- * @param {string} uid - User ID
- * @param {object} swapDetails - { mealId, slotIndex, oldFood, newFood }
- * @returns {Promise<void>}
- */
-export async function recordSwap(uid, swapDetails) {
-  if (!uid) return;
-
-  const today = new Date().toISOString().split('T')[0];
-  const swapId = `${Date.now()}`;
-
-  await setDoc(doc(db, 'users', uid, 'nutrition', 'swapHistory', 'swaps', swapId), {
-    ...swapDetails,
-    date: today,
-    timestamp: serverTimestamp(),
-  });
-
-  // Update daily swap counter
-  const counterRef = doc(db, 'users', uid, 'nutrition', 'swapCounter');
-  const counterDoc = await getDoc(counterRef);
-
-  if (counterDoc.exists()) {
-    const data = counterDoc.data();
-    if (data.date === today) {
-      await updateDoc(counterRef, {
-        count: (data.count || 0) + 1,
-        lastSwap: serverTimestamp(),
-      });
-    } else {
-      await setDoc(counterRef, { date: today, count: 1, lastSwap: serverTimestamp() });
-    }
-  } else {
-    await setDoc(counterRef, { date: today, count: 1, lastSwap: serverTimestamp() });
-  }
-}
-
-/**
- * Check if user can perform a food swap (cooldown check)
- * @param {string} uid - User ID
- * @returns {Promise<object>} { canSwap: boolean, reason: string, remainingTime: number }
- */
-export async function checkSwapCooldown(uid) {
-  if (!uid) return { canSwap: false, reason: 'לא מחובר', remainingTime: 0 };
-
-  try {
-    const counterRef = doc(db, 'users', uid, 'nutrition', 'swapCounter');
-    const counterDoc = await getDoc(counterRef);
-
-    if (!counterDoc.exists()) {
-      return { canSwap: true, reason: '', remainingTime: 0 };
-    }
-
-    const data = counterDoc.data();
-    const today = new Date().toISOString().split('T')[0];
-
-    // Check daily limit
-    if (data.date === today && data.count >= SWAP_COOLDOWNS.maxDailySwaps) {
-      return {
-        canSwap: false,
-        reason: `הגעת למגבלה היומית (${SWAP_COOLDOWNS.maxDailySwaps} החלפות ליום)`,
-        remainingTime: getTimeUntilMidnight(),
-      };
-    }
-
-    return { canSwap: true, reason: '', remainingTime: 0 };
-  } catch (error) {
-    console.error('Error checking swap cooldown:', error);
-    // Allow swap on error (don't block user)
-    return { canSwap: true, reason: '', remainingTime: 0 };
-  }
-}
+export const {record:recordSwap,check:checkSwapCooldown}=swapStorage('nutrition',SWAP_COOLDOWNS.maxDailySwaps);
 
 /**
  * Check if user can regenerate their full meal plan
@@ -190,16 +120,6 @@ export async function updateMealPlanAfterSwap(uid, updatedMealPlan) {
     mealPlan: updatedMealPlan,
     updatedAt: serverTimestamp(),
   });
-}
-
-/**
- * Helper: Get milliseconds until midnight
- */
-function getTimeUntilMidnight() {
-  const now = new Date();
-  const midnight = new Date(now);
-  midnight.setHours(24, 0, 0, 0);
-  return midnight.getTime() - now.getTime();
 }
 
 /**

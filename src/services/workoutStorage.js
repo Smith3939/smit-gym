@@ -1,3 +1,4 @@
+import {swapStorage} from './swaps';
 /**
  * Workout Storage Service
  * Handles Firestore persistence for workout programs, session logs,
@@ -72,121 +73,7 @@ export async function updateWorkoutProgram(uid, updatedProgram) {
   });
 }
 
-/**
- * Save a completed workout session log
- * @param {string} uid - User ID
- * @param {object} sessionLog - { dayKey, sessionName, exercises, setLogs, duration }
- * @returns {Promise<string>} Log ID
- */
-export async function saveWorkoutSession(uid, sessionLog) {
-  if (!uid) return null;
-
-  const logId = `${Date.now()}`;
-  const logData = {
-    ...sessionLog,
-    completedAt: serverTimestamp(),
-    date: new Date().toISOString().split('T')[0],
-  };
-
-  await setDoc(doc(db, 'users', uid, 'workout', 'logs', 'sessions', logId), logData);
-
-  // Update workout counter
-  const counterRef = doc(db, 'users', uid, 'workout', 'stats');
-  const counterDoc = await getDoc(counterRef);
-
-  if (counterDoc.exists()) {
-    const data = counterDoc.data();
-    await updateDoc(counterRef, {
-      totalSessions: (data.totalSessions || 0) + 1,
-      lastWorkout: serverTimestamp(),
-      thisWeekSessions: getThisWeekCount(data),
-    });
-  } else {
-    await setDoc(counterRef, {
-      totalSessions: 1,
-      lastWorkout: serverTimestamp(),
-      thisWeekSessions: 1,
-      weekStart: getWeekStart(),
-    });
-  }
-
-  return logId;
-}
-
-/**
- * Record an exercise swap
- * @param {string} uid - User ID
- * @param {object} swapDetails - { dayKey, exerciseIndex, oldExercise, newExercise }
- * @returns {Promise<void>}
- */
-export async function recordExerciseSwap(uid, swapDetails) {
-  if (!uid) return;
-
-  const today = new Date().toISOString().split('T')[0];
-  const swapId = `${Date.now()}`;
-
-  await setDoc(doc(db, 'users', uid, 'workout', 'swapHistory', 'swaps', swapId), {
-    ...swapDetails,
-    date: today,
-    timestamp: serverTimestamp(),
-  });
-
-  // Update daily swap counter
-  const counterRef = doc(db, 'users', uid, 'workout', 'swapCounter');
-  const counterDoc = await getDoc(counterRef);
-
-  if (counterDoc.exists()) {
-    const data = counterDoc.data();
-    if (data.date === today) {
-      await updateDoc(counterRef, {
-        count: (data.count || 0) + 1,
-        lastSwap: serverTimestamp(),
-      });
-    } else {
-      await setDoc(counterRef, { date: today, count: 1, lastSwap: serverTimestamp() });
-    }
-  } else {
-    await setDoc(counterRef, { date: today, count: 1, lastSwap: serverTimestamp() });
-  }
-}
-
-/**
- * Check if user can swap an exercise (daily limit check)
- * @param {string} uid - User ID
- * @returns {Promise<object>} { canSwap, reason, swapsRemaining }
- */
-export async function checkExerciseSwapCooldown(uid) {
-  if (!uid) return { canSwap: false, reason: 'לא מחובר', swapsRemaining: 0 };
-
-  try {
-    const counterRef = doc(db, 'users', uid, 'workout', 'swapCounter');
-    const counterDoc = await getDoc(counterRef);
-
-    if (!counterDoc.exists()) {
-      return { canSwap: true, reason: '', swapsRemaining: WORKOUT_COOLDOWNS.maxDailySwaps };
-    }
-
-    const data = counterDoc.data();
-    const today = new Date().toISOString().split('T')[0];
-
-    if (data.date === today && data.count >= WORKOUT_COOLDOWNS.maxDailySwaps) {
-      return {
-        canSwap: false,
-        reason: `הגעת למגבלה היומית (${WORKOUT_COOLDOWNS.maxDailySwaps} החלפות ליום).\nנסה שוב מחר.`,
-        swapsRemaining: 0,
-      };
-    }
-
-    const remaining = data.date === today
-      ? WORKOUT_COOLDOWNS.maxDailySwaps - (data.count || 0)
-      : WORKOUT_COOLDOWNS.maxDailySwaps;
-
-    return { canSwap: true, reason: '', swapsRemaining: remaining };
-  } catch (error) {
-    console.error('Error checking swap cooldown:', error);
-    return { canSwap: true, reason: '', swapsRemaining: WORKOUT_COOLDOWNS.maxDailySwaps };
-  }
-}
+export const {record:recordExerciseSwap,check:checkExerciseSwapCooldown}=swapStorage('workout',WORKOUT_COOLDOWNS.maxDailySwaps);
 
 /**
  * Check if user can variate an entire session (2-week cooldown)
@@ -283,41 +170,4 @@ export async function markSessionVariation(uid) {
     lastFullVariation: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-}
-
-/**
- * Get workout statistics
- * @param {string} uid - User ID
- * @returns {Promise<object>} Stats object
- */
-export async function getWorkoutStats(uid) {
-  if (!uid) return null;
-
-  try {
-    const statsDoc = await getDoc(doc(db, 'users', uid, 'workout', 'stats'));
-    if (statsDoc.exists()) {
-      return statsDoc.data();
-    }
-    return { totalSessions: 0, thisWeekSessions: 0 };
-  } catch (error) {
-    console.error('Error getting workout stats:', error);
-    return { totalSessions: 0, thisWeekSessions: 0 };
-  }
-}
-
-// ─── Helpers ────────────────────────────────────────────────────────────────
-
-function getWeekStart() {
-  const now = new Date();
-  const day = now.getDay();
-  const diff = now.getDate() - day + (day === 0 ? -6 : 1); // Monday
-  return new Date(now.setDate(diff)).toISOString().split('T')[0];
-}
-
-function getThisWeekCount(data) {
-  const currentWeekStart = getWeekStart();
-  if (data.weekStart === currentWeekStart) {
-    return (data.thisWeekSessions || 0) + 1;
-  }
-  return 1; // New week
 }

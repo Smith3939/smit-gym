@@ -15,9 +15,11 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
+        setUserProfile(null);
         setUser(firebaseUser);
         try {
           const profile = await ensureUserProfile(firebaseUser);
+          if(auth.currentUser?.uid!==firebaseUser.uid)return;
           setUserProfile(profile);
         } catch (e) {
           console.log('Error fetching profile:', e);

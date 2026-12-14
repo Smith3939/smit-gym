@@ -1,5 +1,7 @@
+import {useAuth} from '../context/AuthContext';
+import {recordWeight,useTracking} from '../services/tracking';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, FONTS, SPACING, BORDER_RADIUS } from '../config/theme';
 import SimpleChart from '../components/SimpleChart';
@@ -8,29 +10,28 @@ import { PHYSICAL_ROW, PHYSICAL_ROW_CENTER, RTL_ICONS, RTL_ROW_CENTER } from '..
 
 export default function WeightTrackingScreen({ navigation }) {
   const toast = useToast();
-  const [currentWeight, setCurrentWeight] = useState(70.0);
-  const [weightHistory, setWeightHistory] = useState([
-    { date: '05/05/26', time: '08:10', weight: 70.0 },
-    { date: '01/05/26', time: '08:05', weight: 70.5 },
-    { date: '28/04/26', time: '08:12', weight: 71.0 },
-    { date: '24/04/26', time: '08:08', weight: 70.8 },
-    { date: '21/04/26', time: '08:15', weight: 71.2 },
-  ]);
-  const weightProgress = `${((currentWeight - 40) / 120) * 100}%`;
-
-  const adjustWeight = (amount) => {
-    setCurrentWeight((prev) => Math.round((prev + amount) * 10) / 10);
-  };
-
-  const submitWeight = () => {
-    const now = new Date();
-    const date = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getFullYear()).slice(2)}`;
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    setWeightHistory((prev) => [{ date, time, weight: currentWeight }, ...prev]);
-    toast.success(`המשקל ${currentWeight} ק"ג נשמר בהצלחה ⚖️`);
-  };
-
+  const {user,userProfile,setUserProfile}=useAuth();
+  const {value,error}=useTracking(user?.uid,'weightHistory');
+  const [input,setInput]=useState(String(userProfile?.weight||''));
+  const [busy,setBusy]=useState(false);
+  const currentWeight=Number(input.replace(',','.'))||0;
+  const weightHistory=(value||[]).map(row=>{
+    const date=row.createdAt?.toDate?.()||new Date(row.date);
+    return {...row,weight:Number(row.weight),stamp:date.getTime(),date:date.toLocaleDateString('he-IL'),time:date.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
+  }).sort((a,b)=>b.stamp-a.stamp);
+  const weightProgress=Math.max(0,Math.min(100,(currentWeight-40)/1.2))+'%';
+  const adjustWeight=amount=>setInput(Math.max(0,currentWeight+amount).toFixed(1));
+  async function submitWeight(){
+    if(busy)return;
+    if(!Number.isFinite(currentWeight)||currentWeight<=0)return toast.error('הזן משקל תקין');
+    setBusy(true);
+    try{
+      await recordWeight(user.uid,currentWeight);
+      setUserProfile(prev=>({...prev,weight:String(currentWeight)}));
+      toast.success('המשקל נשמר');
+    }catch{toast.error('השקילה לא נשמרה. נסה שוב');}
+    finally{setBusy(false);}
+  }
   return (
     <ScrollView
       style={styles.container}
@@ -58,7 +59,7 @@ export default function WeightTrackingScreen({ navigation }) {
       </View>
 
       <View style={styles.weightDisplay}>
-        <Text style={styles.weightNumber}>{currentWeight.toFixed(1)}</Text>
+        <TextInput accessibilityLabel="משקל בקילוגרמים" keyboardType="decimal-pad" placeholder="—" style={styles.weightNumber} value={input} onChangeText={setInput}/>
         <Text style={styles.weightUnit}>KG</Text>
       </View>
 
@@ -76,22 +77,20 @@ export default function WeightTrackingScreen({ navigation }) {
       </View>
 
       <View style={styles.buttonRow}>
-        <TouchableOpacity style={styles.submitButton} onPress={submitWeight}>
-          <Text style={styles.submitButtonText}>שליחת משקל</Text>
+        <TouchableOpacity disabled={busy} style={styles.submitButton} onPress={submitWeight}>
+          <Text style={styles.submitButtonText}>{busy?'שומר…':'שמירת שקילה'}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.updateButton} onPress={submitWeight}>
-          <Text style={styles.updateButtonText}>עדכון משקל</Text>
-        </TouchableOpacity>
+        {error && <Text>טעינת ההיסטוריה נכשלה</Text>}
       </View>
 
       <View style={styles.goalCard}>
         <MaterialIcons name="gps-fixed" size={40} color={COLORS.tertiary} />
         <Text style={styles.goalLabel}>מטרה</Text>
-        <Text style={styles.goalText}>חיטוב</Text>
+        <Text style={styles.goalText}>{({cut:'חיטוב',bulk:'עלייה במסה',maintain:'שמירה על משקל'})[userProfile?.goal] || '—'}</Text>
         <View style={styles.goalWeights}>
           <Text style={styles.goalWeightText}>משקל התחלתי: {weightHistory[weightHistory.length - 1]?.weight || '--'}</Text>
           <MaterialIcons name={RTL_ICONS.forward} size={20} color={COLORS.textSecondary} />
-          <Text style={styles.goalWeightText}>משקל נוכחי: {currentWeight}</Text>
+          <Text style={styles.goalWeightText}>משקל נוכחי: {userProfile?.weight || '—'}</Text>
         </View>
       </View>
 

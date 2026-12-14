@@ -1,3 +1,4 @@
+import {useLogout} from '../services/useLogout';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, Platform, Share } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -154,30 +155,7 @@ export default function ProfileScreen({ navigation }) {
     }
   };
 
-  const confirmLogout = () => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      return window.confirm('בטוח שאתה רוצה להתנתק?');
-    }
-
-    return new Promise((resolve) => {
-      Alert.alert('התנתקות', 'בטוח שאתה רוצה להתנתק?', [
-        { text: 'ביטול', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'התנתק', style: 'destructive', onPress: () => resolve(true) },
-      ]);
-    });
-  };
-
-  const handleLogout = async () => {
-    const shouldLogout = await confirmLogout();
-    if (!shouldLogout) return;
-
-    try {
-      await logout();
-    } catch (e) {
-      console.log('Logout failed:', e);
-      toast.error('לא הצלחנו להתנתק, נסה שוב');
-    }
-  };
+  const handleLogout=useLogout();
 
   const selectShareRole = (role) => {
     setShareRole(role);

@@ -54,7 +54,7 @@ const TAB_BAR_CONTENT_HEIGHT = 74; // -> 54px content box
 function HomeTabs() {
   const insets = useSafeAreaInsets();
   return (
-    <Tab.Navigator
+    <Tab.Navigator initialRouteName={typeof window!=='undefined' && new URLSearchParams(window.location.search).has('post')?'CommunityTab':'HomeTab'}
       sceneContainerStyle={{ backgroundColor: COLORS.background }}
       screenOptions={({ route }) => ({
         tabBarIcon: ({ color }) => {

@@ -1,3 +1,5 @@
+import {useAuth} from '../context/AuthContext';
+import {useDay,useTracking,changeWater,waterTotal} from '../services/tracking';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -9,35 +11,25 @@ const GLASS_SIZE = 250; // ml per glass
 
 export default function WaterTrackingScreen({ navigation }) {
   const toast = useToast();
-  const [dailyGoal] = useState(3500); // ml
-  const [consumed, setConsumed] = useState(0);
-  const [log, setLog] = useState([]);
-
-  const totalGlasses = Math.ceil(dailyGoal / GLASS_SIZE);
-  const filledGlasses = Math.floor(consumed / GLASS_SIZE);
-  const progress = Math.min(consumed / dailyGoal, 1);
-
-  const addWater = (amount) => {
-    const now = new Date();
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const newTotal = consumed + amount;
-    setConsumed(newTotal);
-    setLog((prev) => [{ time, amount, id: Date.now() }, ...prev]);
-
-    if (newTotal >= dailyGoal && consumed < dailyGoal) {
-      toast.success('כל הכבוד! עמדת ביעד היומי! 🎉💧');
-    } else {
-      toast.success(`+${amount} מ"ל נוספו 💧`);
-    }
-  };
-
-  const removeLastEntry = () => {
-    if (log.length === 0) return;
-    const lastEntry = log[0];
-    setConsumed((prev) => Math.max(0, prev - lastEntry.amount));
-    setLog((prev) => prev.slice(1));
-  };
-
+  const {user,userProfile}=useAuth();
+  const day=useDay();
+  const {value,error}=useTracking(user?.uid,'waterLog',day);
+  const dailyGoal=(Number(userProfile?.waterGoal)||3.5)*1000;
+  const consumed=waterTotal(value);
+  const log=value?.entries||[];
+  const [busy,setBusy]=useState(false);
+  const totalGlasses=Math.ceil(dailyGoal/GLASS_SIZE);
+  const filledGlasses=Math.floor(consumed/GLASS_SIZE);
+  const progress=Math.min(consumed/dailyGoal,1);
+  async function addWater(amount,removeId){
+    if(busy||!value)return;
+    setBusy(true);
+    try{await changeWater(user.uid,day,amount,removeId);toast.success(removeId?'הרישום הוסר':'השתייה נשמרה');}
+    catch{toast.error('השינוי לא נשמר. נסה שוב');}
+    finally{setBusy(false);}
+  }
+  const removeLastEntry=()=>addWater(0,log[0]?.id);
+  if(!value)return <View style={{padding:32}}><Text>{error?'טעינת השתייה נכשלה':'טוען שתייה…'}</Text><TouchableOpacity onPress={()=>navigation.goBack()}><Text>חזרה</Text></TouchableOpacity></View>;
   return (
     <ScrollView
       style={styles.container}
@@ -87,15 +79,15 @@ export default function WaterTrackingScreen({ navigation }) {
       </View>
 
       <View style={styles.quickActions}>
-        <TouchableOpacity style={styles.quickButton} onPress={() => addWater(250)}>
+        <TouchableOpacity disabled={busy} style={styles.quickButton} onPress={() => addWater(250)}>
           <MaterialIcons name="local-drink" size={24} color={COLORS.textOnColor} />
           <Text style={styles.quickButtonText}>כוס (250 מ"ל)</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.quickButton} onPress={() => addWater(500)}>
+        <TouchableOpacity disabled={busy} style={styles.quickButton} onPress={() => addWater(500)}>
           <MaterialIcons name="water-drop" size={24} color={COLORS.textOnColor} />
           <Text style={styles.quickButtonText}>בקבוק (500 מ"ל)</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.quickButton} onPress={() => addWater(750)}>
+        <TouchableOpacity disabled={busy} style={styles.quickButton} onPress={() => addWater(750)}>
           <MaterialIcons name="water" size={24} color={COLORS.textOnColor} />
           <Text style={styles.quickButtonText}>בקבוק גדול (750 מ"ל)</Text>
         </TouchableOpacity>

@@ -1,3 +1,4 @@
+import {useLogout} from '../services/useLogout';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, Alert, Platform } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -7,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { PHYSICAL_ROW_CENTER, RTL_ICONS, RTL_ROW_CENTER } from '../utils/rtl';
 
 export default function SettingsScreen({ navigation }) {
-  const { logout } = useAuth();
+
   const [reminders, setReminders] = useState(
     REMINDER_TYPES.reduce((acc, r) => ({ ...acc, [r.id]: r.defaultEnabled }), {})
   );
@@ -16,30 +17,7 @@ export default function SettingsScreen({ navigation }) {
     setReminders((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const confirmLogout = () => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      return window.confirm('בטוח שאתה רוצה להתנתק?');
-    }
-
-    return new Promise((resolve) => {
-      Alert.alert('התנתקות', 'בטוח שאתה רוצה להתנתק?', [
-        { text: 'ביטול', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'התנתק', style: 'destructive', onPress: () => resolve(true) },
-      ]);
-    });
-  };
-
-  const handleLogout = async () => {
-    const shouldLogout = await confirmLogout();
-    if (!shouldLogout) return;
-
-    try {
-      await logout();
-    } catch (e) {
-      console.log('Logout failed:', e);
-      Alert.alert('שגיאה', 'לא הצלחנו להתנתק, נסה שוב');
-    }
-  };
+  const handleLogout=useLogout();
 
   return (
     <ScrollView

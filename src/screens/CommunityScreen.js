@@ -15,7 +15,7 @@ import ShortVideo from '../components/ShortVideo';
 import Avatar from '../components/Avatar';
 import { FadeInView } from '../components/AnimatedCard';
 import {
-  pickShortVideo, uploadShortVideo, createPost, deletePost, updatePost, toggleLike, getLikeInfo,
+  discardUpload, watchSharedPost, pickShortVideo, uploadShortVideo, createPost, deletePost, updatePost, toggleLike, getLikeInfo,
   getAllPublicProfiles, upsertPublicProfile, getPublicProfile, sendBuddyRequest,
   respondToBuddyRequest, getNearbyProfiles, clearSharedLocation, subscribeCommunity,
   setCommunityBlock, savePartnerCard, removePartnerCard, getActivePartnerProfiles,
@@ -57,8 +57,10 @@ function PostCard({ post, myUid, onOpenProfile, onDeleted }) {
     getLikeInfo(post.id, myUid).then(setLikeInfo).catch(() => {});
   }, [post.id, post.pending]);
 
+  const [liking,setLiking]=useState(false);
   const handleLike = async () => {
-    if (post.pending) return;
+    if(liking || post.pending)return;
+    setLiking(true);
     // Optimistic update
     setLikeInfo((p) => ({
       count: p.count + (p.isLiked ? -1 : 1),
@@ -67,8 +69,9 @@ function PostCard({ post, myUid, onOpenProfile, onDeleted }) {
     try {
       await toggleLike(post.id, myUid);
     } catch (e) {
+      setLikeInfo(likeInfo);
       toast.error('הלייק לא נשמר');
-    }
+    }finally{setLiking(false);}
   };
 
   const handleDelete = async () => {
@@ -106,7 +109,7 @@ function PostCard({ post, myUid, onOpenProfile, onDeleted }) {
 
       {menuOpen && <View style={styles.postMenu}>
         <TouchableOpacity style={styles.menuButton} accessibilityRole="button" onPress={async () => {
-          try { await Share.share({ message: `${post.authorName || 'מתאמן'}\n${post.text || ''}\nhttps://smit-gym.vercel.app` }); setMenuOpen(false); }
+          try { await Share.share({ message: `${post.authorName || 'מתאמן'}\n${post.text || ''}\nhttps://smit-gym.vercel.app/?post=${encodeURIComponent(post.id)}` }); setMenuOpen(false); }
           catch { toast.error('השיתוף נכשל'); }
         }}><Text style={styles.toolAction}>שתף</Text></TouchableOpacity>
         {post.uid === myUid && <>
@@ -290,7 +293,14 @@ export default function CommunityScreen({ navigation }) {
   const [cardDraft, setCardDraft] = useState({ area: '', activity: '', availability: '' });
   const [now, setNow] = useState(Date.now);
   const hidden = new Set(blocks.map(b => b.ownerUid === user?.uid ? b.targetUid : b.ownerUid));
-  const visiblePosts = blocksReady ? posts.filter(post => !hidden.has(post.uid)) : [];
+  const [pageSize,setPageSize]=useState(6);
+  const [shared,setShared]=useState(undefined);
+  const sharedId=Platform.OS==='web'?new URLSearchParams(window.location.search).get('post'):null;
+  useEffect(()=>{
+    if(sharedId && /^[a-zA-Z0-9_-]{1,128}$/.test(sharedId))return watchSharedPost(sharedId,setShared);
+  },[sharedId]);
+  const feed=shared?[shared,...posts.filter(p=>p.id!==shared.id)]:posts;
+  const visiblePosts=blocksReady?feed.filter(p=>!hidden.has(p.uid)):[];
   const requests = blocksReady ? buddyLinks.filter(link =>
     link.toUid === user?.uid && link.status === 'pending' && !hidden.has(link.fromUid)) : [];
   const activeCard = card?.expiresAt?.toMillis?.() > now;
@@ -332,18 +342,20 @@ export default function CommunityScreen({ navigation }) {
     const image = composerImage;
     if (!text && !image && !composerVideo) return;
 
+    let upload;
     setPosting(true);
     try {
-      const video = composerVideo ? await uploadShortVideo(user.uid, composerVideo) : null;
+      upload = composerVideo ? await uploadShortVideo(user.uid, composerVideo) : null;
       await createPost({
         uid: user.uid, authorName: myName, authorPhoto: myPhoto,
-        authorGym: userProfile?.gymName || null, text, image, video, type: video ? 'short' : 'text', payload: null,
+        authorGym: userProfile?.gymName || null, text, image, video:upload?.url||null, videoPath:upload?.path||null, type: upload ? 'short' : 'text', payload: null,
       });
       setComposerVideo(null);
       setComposerText('');
       setComposerImage(null);
       toast.success('הפוסט פורסם! 🎉');
     } catch (e) {
+      if(upload)await discardUpload(upload.path).catch(()=>{});
       toast.error('הפרסום נכשל, נסה שוב');
     }
     setPosting(false);
@@ -596,6 +608,7 @@ export default function CommunityScreen({ navigation }) {
                 </GlassCard>
 
                 {/* Posts */}
+                {sharedId && blocksReady && (shared===null || hidden.has(shared?.uid)) && <Text style={styles.toolHelp}>הפוסט המשותף אינו זמין</Text>}
                 {visiblePosts.length === 0 ? (
                   <FadeInView style={styles.emptyState}>
                     <MaterialIcons name="forum" size={48} color={COLORS.textMuted} />
@@ -603,7 +616,7 @@ export default function CommunityScreen({ navigation }) {
                     <Text style={styles.emptySubtext}>היה הראשון לשתף את האימון שלך!</Text>
                   </FadeInView>
                 ) : (
-                  visiblePosts.map((post) => (
+                  visiblePosts.slice(0,pageSize).map((post) => (
                     <PostCard
                       key={post.id}
                       post={post}
@@ -613,12 +626,13 @@ export default function CommunityScreen({ navigation }) {
                     />
                   ))
                 )}
+                {visiblePosts.length>pageSize && <TouchableOpacity style={styles.menuButton} onPress={()=>setPageSize(n=>n+6)}><Text style={styles.toolAction}>עוד פוסטים</Text></TouchableOpacity>}
               </>
             ) : (
               <>
                 <ContactDiscovery onMatches={async uids => {
                   const matches = (await Promise.all(uids.map(getPublicProfile))).filter(Boolean);
-                  setContactMatches(matches);
+                  setContactMatches(previous=>Array.from(new Map([...(previous||[]),...matches].map(person=>[person.uid,person])).values()));
                 }} />
                 {contactMatches && <View style={{marginBottom:20}}>
                   <Text style={styles.suggestionsTitle}>חברים מאנשי הקשר שלך</Text>
