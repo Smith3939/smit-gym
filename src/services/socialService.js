@@ -157,11 +157,19 @@ export async function getFeedPosts(max = 50) {
 }
 
 export async function getUserPosts(uid, max = 60) {
-  const snap = await getDocs(
-    query(collection(db, 'posts'), where('uid', '==', uid), orderBy('createdAt','desc'), limit(max))
-  );
-  const posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  return posts;
+  const byUser = query(collection(db, 'posts'), where('uid', '==', uid));
+  const toPost = d => ({ id: d.id, ...d.data() });
+  try {
+    const snap = await getDocs(query(byUser, orderBy('createdAt', 'desc'), limit(max)));
+    return snap.docs.map(toPost);
+  } catch (error) {
+    if (error.code !== 'failed-precondition') throw error;
+    // Keep profiles available while the composite index is building.
+    const snap = await getDocs(byUser);
+    return snap.docs.map(toPost)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+      .slice(0, max);
+  }
 }
 
 // ─── Likes ──────────────────────────────────────────────────────────────────

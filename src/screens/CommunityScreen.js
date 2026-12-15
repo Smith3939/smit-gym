@@ -596,10 +596,10 @@ export default function CommunityScreen({ navigation }) {
                         <Text style={styles.publishBtnText}>פרסם</Text>
                       )}
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.imageBtn} disabled={posting} onPress={async () => {
+                    {process.env.EXPO_PUBLIC_SHORTS_ENABLED === 'true' && <TouchableOpacity style={styles.imageBtn} disabled={posting} onPress={async () => {
                       try { const asset = await pickShortVideo(); if (asset) { setComposerVideo(asset); setComposerImage(null); } }
                       catch (error) { toast.error(error.message); }
-                    }}><MaterialIcons name="video-library" size={22} color={COLORS.primaryDark} /><Text style={styles.imageBtnText}>שורט</Text></TouchableOpacity>
+                    }}><MaterialIcons name="video-library" size={22} color={COLORS.primaryDark} /><Text style={styles.imageBtnText}>שורט</Text></TouchableOpacity>}
                     <TouchableOpacity onPress={handlePickImage} style={styles.imageBtn}>
                       <MaterialIcons name="photo-camera" size={22} color={COLORS.secondary} />
                       <Text style={styles.imageBtnText}>תמונה</Text>
@@ -630,10 +630,10 @@ export default function CommunityScreen({ navigation }) {
               </>
             ) : (
               <>
-                <ContactDiscovery onMatches={async uids => {
+                {process.env.EXPO_PUBLIC_CONTACT_DISCOVERY_ENABLED === 'true' && <ContactDiscovery onMatches={async uids => {
                   const matches = (await Promise.all(uids.map(getPublicProfile))).filter(Boolean);
                   setContactMatches(previous=>Array.from(new Map([...(previous||[]),...matches].map(person=>[person.uid,person])).values()));
-                }} />
+                }} />}
                 {contactMatches && <View style={{marginBottom:20}}>
                   <Text style={styles.suggestionsTitle}>חברים מאנשי הקשר שלך</Text>
                   {contactMatches.filter(p => !hidden.has(p.uid)).map(person => <PersonCard key={person.uid} person={person} buddyState={buddyStateFor(person.uid)} onOpenProfile={openProfile} onRequestBuddy={handleRequestBuddy} />)}
