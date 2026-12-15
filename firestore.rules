@@ -257,6 +257,10 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 
+    match /phoneDiscoveryIndex/{id} { allow read, write: if false; }
+    match /phoneDiscoveryUsers/{id} { allow read, write: if false; }
+    match /phoneDiscoveryQuotas/{id} { allow read, write: if false; }
+
     // ── Feed posts: read by all signed-in, create/delete by author only ──
     match /posts/{postId} {
       allow read: if signedIn();
@@ -281,6 +285,12 @@ service cloud.firestore {
         && request.resource.data.toUid != request.auth.uid
         && request.resource.data.status == 'pending'
         && !communityBlocked(request.auth.uid, request.resource.data.toUid);
+      allow update: if signedIn() && resource.data.status == 'declined'
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.fromUid != request.resource.data.toUid
+        && [resource.data.fromUid, resource.data.toUid].hasAll([request.resource.data.fromUid, request.resource.data.toUid])
+        && !communityBlocked(request.auth.uid,request.resource.data.toUid);
       // Only the recipient can accept/decline
       allow update: if signedIn() && resource.data.toUid == request.auth.uid
         && resource.data.status == 'pending'

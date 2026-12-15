@@ -33,6 +33,15 @@ test('community posting, location revocation and moderation with two accounts', 
  await assertFails(updateDoc(doc(b,'buddyRequests',request.id),{status:'accepted',toName:'Changed'}));
  await assertSucceeds(updateDoc(doc(b,'buddyRequests',request.id),{status:'accepted'}));
  assert.equal((await assertSucceeds(getDoc(request))).data().status,'accepted');
+ const pair='audit-a~audit-b';
+ const offers=await Promise.allSettled([[a,'audit-a','audit-b'],[b,'audit-b','audit-a']].map(([db,fromUid,toUid])=>
+   setDoc(doc(db,'buddyRequests',pair),{fromUid,toUid,status:'pending',pairKey:'audit-a_audit-b'})));
+ assert.equal(offers.filter(r=>r.status==='fulfilled').length,1);
+ const winner=(await getDoc(doc(a,'buddyRequests',pair))).data();
+ const recipient=winner.toUid==='audit-b'?b:a;
+ await assertSucceeds(updateDoc(doc(recipient,'buddyRequests',pair),{status:'declined'}));
+ await assertSucceeds(setDoc(doc(a,'buddyRequests',pair),{fromUid:'audit-a',toUid:'audit-b',status:'pending',pairKey:'audit-a_audit-b'}));
+ await assertFails(setDoc(doc(a,'phoneDiscoveryIndex','private'),{uid:'audit-a'}));
  const block = doc(a,'communityBlocks','audit-a~audit-b');
  await assertSucceeds(setDoc(block,{ownerUid:'audit-a',targetUid:'audit-b'}));
  assert.equal((await assertSucceeds(getDocs(query(collection(b,'communityBlocks'),where('targetUid','==','audit-b'))))).size,1);

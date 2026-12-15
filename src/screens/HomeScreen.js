@@ -1,3 +1,8 @@
+import {useDay,useTracking,waterTotal} from '../services/tracking';
+import {sumFoodLog} from '../utils/foodLog';
+import {calculateNutritionPlan} from '../services/nutritionEngine';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {useFocusEffect} from '@react-navigation/native';
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions,
@@ -59,13 +64,26 @@ export default function HomeScreen({ navigation }) {
 
   // ── Metrics ───────────────────────────────────────────────────────────────
   const weight = parseFloat(userProfile?.weight) || 0;
-  const targetCal = userProfile?.dailyCalories || 2000;
-  const consumedCal = 0;
-  const workoutsThisWeek = 3;
-  const workoutGoal = 5;
-  const stepsToday = 0;
-  const stepGoal = userProfile?.stepGoal || 10000;
-  const waterToday = 0;
+  const day=useDay();
+  const uid=user?.uid;
+  const {value:sessions}=useTracking(uid,'workoutLogs',day);
+  const {value:water}=useTracking(uid,'waterLog',day);
+  const [food,setFood]=useState(null);
+  useFocusEffect(React.useCallback(()=>{
+    let active=true;
+    Promise.all([AsyncStorage.getItem('foodLog:'+uid+':'+day),AsyncStorage.getItem('nutritionTargets:'+uid)])
+      .then(([log,targets])=>{
+        if(active)setFood({day,uid,total:sumFoodLog(JSON.parse(log||'[]')).calories,target:JSON.parse(targets||'null')?.calories});
+      }).catch(()=>{if(active)setFood(null)});
+    return ()=>{active=false};
+  },[uid,day]));
+  const current=food?.uid===uid && food?.day===day ? food:null;
+  const targetCal=current?.target || (userProfile && calculateNutritionPlan(userProfile)?.targetCalories) || 2000;
+  const consumedCal=current?.total??0;
+  const workoutsThisWeek=sessions?.length??0;
+  const workoutGoal=Number(userProfile?.workoutGoal)||5;
+  const stepGoal=Number(userProfile?.stepGoal)||12000;
+  const waterToday=waterTotal(water);
   const waterGoal = (userProfile?.waterGoal || 3.5) * 1000;
 
   const rings = [
@@ -188,7 +206,7 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.tileRow}>
           <StatTile
             icon="local-fire-department"
-            value={consumedCal}
+            value={current?consumedCal:'—'}
             unit={`/ ${targetCal}`}
             label="קלוריות"
             color={DOMAIN.workout.color}
@@ -198,7 +216,7 @@ export default function HomeScreen({ navigation }) {
           />
           <StatTile
             icon="water-drop"
-            value={(waterToday / 1000).toFixed(1)}
+            value={water?(waterToday / 1000).toFixed(1):'—'}
             unit="ל׳"
             label="מים"
             color={DOMAIN.water.color}
@@ -210,12 +228,12 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.tileRow}>
           <StatTile
             icon="directions-walk"
-            value={stepsToday.toLocaleString()}
+            value={'אין נתונים'}
             unit="צעדים"
             label={`יעד ${stepGoal.toLocaleString()}`}
             color={DOMAIN.energy.color}
             soft={DOMAIN.energy.soft}
-            progress={stepsToday / stepGoal}
+            progress={0}
           />
           <StatTile
             icon="monitor-weight"

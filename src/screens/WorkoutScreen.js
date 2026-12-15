@@ -1,3 +1,4 @@
+import {planStyles} from '../config/planStyles';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -24,7 +25,7 @@ import { FadeInView } from '../components/AnimatedCard';
 import AuroraBackground from '../components/AuroraBackground';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { saveWorkoutLog, saveWorkoutDraft, getWorkoutDraft } from '../services/authService';
+import { newWorkoutId, saveWorkoutLog, saveWorkoutDraft, getWorkoutDraft } from '../services/tracking';
 import { createPost } from '../services/socialService';
 import {
   generateProgram,
@@ -213,6 +214,7 @@ export default function WorkoutScreen() {
   const [activeDay, setActiveDay] = useState(null);
   const [showProgramSelector, setShowProgramSelector] = useState(false);
   const [swapping, setSwapping] = useState(false);
+  const [logId,setLogId]=useState(null);
   const [saving, setSaving] = useState(false);
   const [setLogs, setSetLogs] = useState({});
   const [draftLoadedKey, setDraftLoadedKey] = useState(null);
@@ -253,6 +255,7 @@ export default function WorkoutScreen() {
         if (draft?.programSnapshot?.sessions) {
           setProgram(draft.programSnapshot);
         }
+        setLogId(draft?.logId || newWorkoutId(user.uid));
         setSetLogs(draft?.setLogs || {});
         setDraftLoadedKey(activeDay);
         setAutoSaveStatus('saved');
@@ -271,13 +274,14 @@ export default function WorkoutScreen() {
   // Persist every edit after a short debounce, so typing a number does not
   // create a Firestore write for every individual keypress.
   useEffect(() => {
-    if (!user?.uid || !program || !activeDay || draftLoadedKey !== activeDay) return undefined;
+    if (saving || !logId || !user?.uid || !program || !activeDay || draftLoadedKey !== activeDay) return undefined;
 
     setAutoSaveStatus('saving');
     const timer = setTimeout(async () => {
       try {
         const session = program.sessions?.[activeDay];
         await saveWorkoutDraft(user.uid, activeDay, {
+          logId,
           programName: program.name,
           programType: program.type,
           sessionName: session?.name || '',
@@ -292,7 +296,7 @@ export default function WorkoutScreen() {
     }, 450);
 
     return () => clearTimeout(timer);
-  }, [user?.uid, program, activeDay, setLogs, draftLoadedKey]);
+  }, [user?.uid, program, activeDay, setLogs, draftLoadedKey, logId, saving]);
 
   // Handle program type selection
   const handleSelectProgram = useCallback((programType) => {
@@ -446,14 +450,15 @@ export default function WorkoutScreen() {
           reps: ex.reps,
           logged: setLogs[`${ex.exerciseId}_${i}`] || {},
         })),
-      });
+      },logId);
+      setLogId(newWorkoutId(user.uid));
       toast.success('האימון נשמר! כל הכבוד 💪');
       setSetLogs({});
     } catch (e) {
       toast.error('שמירת האימון נכשלה, נסה שוב');
     }
     setSaving(false);
-  }, [user, program, activeDay, setLogs, toast]);
+  }, [user, program, activeDay, setLogs, toast, logId]);
 
   // If no program yet
   if (!program) {
@@ -661,7 +666,7 @@ export default function WorkoutScreen() {
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={handleFinishWorkout}
-          disabled={saving || autoSaveStatus === 'load-error'}
+          disabled={saving || !logId || draftLoadedKey!==activeDay || autoSaveStatus === 'load-error'}
         >
           <LinearGradient
             colors={GRADIENTS.primary}
@@ -717,17 +722,13 @@ export default function WorkoutScreen() {
 
 // ─── Styles ─────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  ...planStyles,
   root: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
   container: {
     flex: 1,
-  },
-  scrollContent: {
-    paddingTop: SPACING.xxl + SPACING.md,
-    paddingHorizontal: SPACING.md,
-    paddingBottom: SPACING.xxl,
   },
 
   // Header
@@ -747,36 +748,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.primary + '40',
   },
-  headerTitle: {
-    color: COLORS.text,
-    fontSize: FONTS.title,
-    fontWeight: '900',
-    letterSpacing: -0.8,
-  },
-  headerSubtitle: {
-    color: COLORS.textMuted,
-    fontSize: FONTS.small,
-    textAlign: 'right',
-    marginTop: 2,
-  },
 
   // Hero Card
-  heroCard: {
-    marginBottom: SPACING.md,
-    padding: SPACING.lg,
-    overflow: 'hidden',
-    position: 'relative',
-  },
   patternOverlay: {
     position: 'absolute',
     top: -50,
     right: -50,
     opacity: 0.5,
-  },
-  heroContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   heroLeft: {
     flex: 1,
@@ -833,15 +811,6 @@ const styles = StyleSheet.create({
     width: 1,
     height: 16,
     backgroundColor: COLORS.border,
-  },
-  heroRingValue: {
-    color: COLORS.text,
-    fontSize: FONTS.medium,
-    fontWeight: 'bold',
-  },
-  heroRingLabel: {
-    color: COLORS.textMuted,
-    fontSize: FONTS.tiny,
   },
 
   // Program Info Bar
@@ -1095,35 +1064,12 @@ const styles = StyleSheet.create({
   },
 
   // Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: COLORS.overlay,
-    justifyContent: 'flex-end',
-  },
   modalContent: {
     backgroundColor: COLORS.background,
     borderTopLeftRadius: BORDER_RADIUS.xl,
     borderTopRightRadius: BORDER_RADIUS.xl,
     maxHeight: '75%',
     padding: SPACING.lg,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.md,
-  },
-  modalTitle: {
-    color: COLORS.text,
-    fontSize: FONTS.large,
-    fontWeight: 'bold',
-  },
-  modalReasoning: {
-    color: COLORS.textSecondary,
-    fontSize: FONTS.small,
-    textAlign: 'right',
-    marginBottom: SPACING.md,
-    lineHeight: 22,
   },
   modalScroll: {
     maxHeight: 400,
@@ -1211,19 +1157,6 @@ const styles = StyleSheet.create({
   },
 
   // Empty State
-  emptyContainer: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: SPACING.xl,
-  },
-  emptyTitle: {
-    color: COLORS.text,
-    fontSize: FONTS.large,
-    fontWeight: 'bold',
-    marginTop: SPACING.md,
-  },
   emptySubtext: {
     color: COLORS.textMuted,
     fontSize: FONTS.regular,

@@ -1,3 +1,4 @@
+import ShortVideo from '../components/ShortVideo';
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, Image,
@@ -219,6 +220,7 @@ export default function PublicProfileScreen({ navigation, route }) {
               <Text style={styles.sectionTitle}>פוסטים אחרונים</Text>
               {textPosts.slice(0, 10).map((p) => (
                 <GlassCard key={p.id} style={styles.postCard} noAnimation>
+                  {!!p.video && <ShortVideo uri={p.video}/>}
                   {!!p.text && <Text style={styles.postText}>{p.text}</Text>}
                   {p.type === 'workout' && p.payload && (
                     <Text style={styles.postPayload}>

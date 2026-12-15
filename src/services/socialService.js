@@ -18,6 +18,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as Location from 'expo-location';
+import { getStorage, ref, deleteObject, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db } from '../config/firebase';
 import { nearbyPrefixes } from '../utils/geohash';
 
@@ -156,13 +157,19 @@ export async function getFeedPosts(max = 50) {
 }
 
 export async function getUserPosts(uid, max = 60) {
-  const snap = await getDocs(
-    query(collection(db, 'posts'), where('uid', '==', uid), limit(max))
-  );
-  const posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  // Sort client-side (avoids a composite index requirement)
-  posts.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-  return posts;
+  const byUser = query(collection(db, 'posts'), where('uid', '==', uid));
+  const toPost = d => ({ id: d.id, ...d.data() });
+  try {
+    const snap = await getDocs(query(byUser, orderBy('createdAt', 'desc'), limit(max)));
+    return snap.docs.map(toPost);
+  } catch (error) {
+    if (error.code !== 'failed-precondition') throw error;
+    // Keep profiles available while the composite index is building.
+    const snap = await getDocs(byUser);
+    return snap.docs.map(toPost)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+      .slice(0, max);
+  }
 }
 
 // ─── Likes ──────────────────────────────────────────────────────────────────
@@ -203,7 +210,10 @@ export async function sendBuddyRequest(from, to) {
   const open = [...mine.docs, ...theirs.docs].find((d) => d.data().status !== 'declined');
   if (open) return { alreadyExists: true, id: open.id, status: open.data().status };
 
-  const ref = await addDoc(collection(db, 'buddyRequests'), {
+  const id=[from.uid,to.uid].sort().map(part=>encodeURIComponent(part).replace(/~/g,'%7E')).join('~');
+  const requestRef=doc(db,'buddyRequests',id);
+  try {
+    await setDoc(requestRef, {
     fromUid: from.uid,
     fromName: from.name || '',
     fromPhoto: from.photo || null,
@@ -213,7 +223,12 @@ export async function sendBuddyRequest(from, to) {
     status: 'pending',
     createdAt: serverTimestamp(),
   });
-  return { alreadyExists: false, id: ref.id, status: 'pending' };
+  } catch(error){
+    const existing=await getDoc(requestRef);
+    if(!existing.exists() || existing.data().status==='declined')throw error;
+    return {alreadyExists:true,id,status:existing.data().status};
+  }
+  return { alreadyExists: false, id, status: 'pending' };
 }
 
 function pairKey(a, b) {
@@ -298,4 +313,37 @@ export function distanceKm(a, b) {
     Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) *
     Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
+
+export function updatePost(postId, text) {
+  return updateDoc(doc(db, 'posts', postId), { text, editedAt: serverTimestamp() });
+}
+
+export async function pickShortVideo() {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) throw new Error('יש לאפשר גישה לספריית המדיה');
+  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes:['videos'], videoMaxDuration:60 });
+  if (result.canceled) return null;
+  const asset = result.assets[0];
+  if (!asset.duration || asset.duration > 60000 || asset.fileSize > 30 * 1024 * 1024) {
+    throw new Error('בחר סרטון עד דקה ועד 30 מגה');
+  }
+  return asset;
+}
+
+export async function uploadShortVideo(uid, asset) {
+  const response = await fetch(asset.uri);
+  const blob = await response.blob();
+  if (blob.size > 30 * 1024 * 1024) throw new Error('הסרטון גדול מדי');
+  const file = ref(getStorage(), `shorts/${uid}/${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  await uploadBytes(file, blob, {contentType: asset.mimeType || 'video/mp4'});
+  try { return {url:await getDownloadURL(file),path:file.fullPath}; }
+  catch(error){ await deleteObject(file); throw error; }
+}
+
+export function discardUpload(path){
+  return deleteObject(ref(getStorage(),path));
+}
+export function watchSharedPost(id,callback){
+  return onSnapshot(doc(db,'posts',id),snap=>callback(snap.exists()?{...snap.data(),id}:null),()=>callback(null));
 }
