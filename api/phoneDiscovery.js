@@ -1,3 +1,4 @@
+const allowRequest = require('../server/requestBudget').createBudget();
 const { getApps, initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -5,6 +6,13 @@ const { createDiscoveryService } = require("../server/phoneDiscovery");
 
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
+  if (!allowRequest(req)) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({ error: 'Too many requests' });
+  }
+  if (req.headers?.['sec-fetch-site'] === 'cross-site') {
+    return res.status(403).json({ error: 'Cross-site request denied' });
+  }
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });

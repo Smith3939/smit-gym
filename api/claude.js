@@ -1,3 +1,4 @@
+const allowRequest = require('../server/requestBudget').createBudget();
 const { MAX_CHAT_MESSAGES } = require('./aiLimits');
 
 const FIREBASE_PROJECT_ID = 'smith-gymai';
@@ -183,6 +184,14 @@ async function verifyFirebaseToken(token) {
 }
 
 async function handler(request, response) {
+  response.setHeader("Cache-Control", "no-store");
+  if (!allowRequest(request)) {
+    response.setHeader('Retry-After', '60');
+    return response.status(429).json({ error: 'Too many requests' });
+  }
+  if (request.headers?.['sec-fetch-site'] === 'cross-site') {
+    return response.status(403).json({ error: 'Cross-site request denied' });
+  }
   if (request.method !== 'POST') {
     response.setHeader('Allow', 'POST');
     return sendJson(response, 405, { error: 'Method not allowed' });

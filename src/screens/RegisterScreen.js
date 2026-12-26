@@ -52,8 +52,8 @@ export default function RegisterScreen({ navigation, route }) {
       toast.error('כתובת אימייל לא תקינה');
       return;
     }
-    if (password.length < 6) {
-      toast.error('הסיסמה חייבת להכיל לפחות 6 תווים');
+    if (password.length < 15) {
+      toast.error('הסיסמה חייבת להכיל לפחות 15 תווים');
       return;
     }
     if (password !== confirmPassword) {
@@ -141,7 +141,7 @@ export default function RegisterScreen({ navigation, route }) {
             </TouchableOpacity>
             <TextInput
               style={styles.input}
-              placeholder="סיסמה (לפחות 6 תווים)"
+              placeholder="סיסמה (לפחות 15 תווים)"
               placeholderTextColor={COLORS.textMuted}
               value={password}
               onChangeText={setPassword}

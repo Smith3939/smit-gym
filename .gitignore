@@ -46,3 +46,8 @@ src/config/apiKeys.js
 /ios
 /android
 .vercel
+
+.env
+.env.*
+!.env.example
+*-firebase-adminsdk-*.json
